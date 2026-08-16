@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>❤</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #050510; overflow: hidden; }
+canvas { display: block; position: fixed; inset: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+
+let W, H, cx, cy, bs;
+
+function resize() {
+    W  = canvas.width  = window.innerWidth;
+    H  = canvas.height = window.innerHeight;
+    cx = W / 2;
+    cy = H / 2;
+    bs = Math.min(W, H) / 56;
+}
+resize();
+window.addEventListener('resize', resize);
+
+/* ── Heart curve ──────────────────────────────────────────── */
+function hxy(t, s) {
+    return {
+        x: cx + s * 16 * Math.pow(Math.sin(t), 3),
+        y: cy - s * (13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t))
+    };
+}
+
+/* ── Pre-render heart bitmaps (soft canvas path, not glyph) ── */
+function mkHeart(px, c1, c2) {
+    const oc = document.createElement('canvas');
+    oc.width = oc.height = px;
+    const g  = oc.getContext('2d');
+    g.beginPath();
+    for (let i = 0; i <= 240; i++) {
+        const t = -Math.PI + (i / 240) * Math.PI * 2;
+        const x = px/2 + 16 * Math.pow(Math.sin(t), 3) * px / 44;
+        const y = px/2 - (13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t)) * px / 44;
+        i === 0 ? g.moveTo(x, y) : g.lineTo(x, y);
+    }
+    g.closePath();
+    const gr = g.createRadialGradient(px/2, px*0.37, px*0.04, px/2, px/2, px*0.52);
+    gr.addColorStop(0, c1);
+    gr.addColorStop(1, c2);
+    g.fillStyle = gr;
+    g.fill();
+    return oc;
+}
+
+/* particle image: small, warm pink */
+const PIMG = mkHeart(22, 'rgba(255,195,218,1)', 'rgba(228,65,125,0.88)');
+/* outline image: larger, slightly brighter */
+const OIMG = mkHeart(54, 'rgba(255,215,232,1)', 'rgba(215,48,118,0.87)');
+
+/* ── Starfield ────────────────────────────────────────────── */
+const STARS = Array.from({ length: 180 }, () => ({
+    x: Math.random(), y: Math.random(),
+    r: Math.random() * 1.1 + 0.18,
+    ph: Math.random() * Math.PI * 2,
+    sp: 0.006 + Math.random() * 0.013
+}));
+
+/* ── Subtle binary rain ───────────────────────────────────── */
+const RAIN = Array.from({ length: 14 }, () => ({
+    x: Math.random() * window.innerWidth,
+    y: Math.random() * window.innerHeight,
+    sp: 0.18 + Math.random() * 0.38,
+    ch: Array.from({ length: 13 }, () => Math.random() > .5 ? '1' : '0'),
+    a:  0.011 + Math.random() * 0.013
+}));
+
+/* ── Particle system (same approach as reference file) ────── */
+const DURATION = 2.0;   // seconds each particle lives
+const FX       = -0.32; // deceleration: dv/dt = v * FX
+
+class Particle {
+    constructor(stagger) { this.init(stagger); }
+
+    init(stagger = false) {
+        const t   = Math.random() * Math.PI * 2;
+        const pos = hxy(t, bs);
+
+        /* direction: radially outward from heart centre */
+        const dx  = pos.x - cx, dy = pos.y - cy;
+        const len = Math.hypot(dx, dy) || 1;
+        const spd = 58 + Math.random() * 68; // px / sec
+
+        this.x  = pos.x;
+        this.y  = pos.y;
+        this.vx = (dx / len) * spd;
+        this.vy = (dy / len) * spd;
+        this.age = stagger ? Math.random() * DURATION : 0;
+
+        /* 7 % chance to be a name instead of a heart */
+        this.isName = Math.random() < 0.07;
+        if (this.isName) {
+            this.label = Math.random() < 0.5 ? 'Rion' : 'Nhật Linh';
+            this.vx   *= 0.18;                        /* drift sideways gently */
+            this.vy    = -(34 + Math.random() * 28);  /* float upward */
+            this.fsz   = 13 + Math.random() * 5;
+        }
+    }
+
+    update(dt) {
+        this.x  += this.vx * dt;
+        this.y  += this.vy * dt;
+        this.vx += this.vx * FX * dt;  /* decelerate */
+        this.vy += this.vy * FX * dt;
+        this.age += dt;
+        if (this.age >= DURATION) this.init();
+    }
+
+    draw() {
+        const prog = this.age / DURATION;
+        if (prog >= 1) return;
+
+        /* cubic ease-out: 0 → ~peak → 1, alpha fades linearly */
+        const et   = prog - 1;
+        const ease = et * et * et + 1;   // 0 at prog=0, 1 at prog=1
+        const alpha = 1 - prog;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+
+        if (this.isName) {
+            const sz = Math.max(1, ease * this.fsz);
+            ctx.font         = `bold ${sz}px 'Dancing Script', cursive`;
+            ctx.fillStyle    = '#ffcadf';
+            ctx.shadowColor  = '#ff6aab';
+            ctx.shadowBlur   = 13;
+            ctx.textAlign    = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(this.label, this.x, this.y);
+        } else {
+            const sz = PIMG.width * ease;
+            if (sz > 0.5) ctx.drawImage(PIMG, this.x - sz/2, this.y - sz/2, sz, sz);
+        }
+
+        ctx.restore();
+    }
+}
+
+const PARTICLES = Array.from({ length: 500 }, () => new Particle(true));
+
+/* ── Heart outline: canvas hearts along the curve ────────── */
+const N_OUT = 100;
+
+function drawOutline(scale, t) {
+    const sz = Math.max(8, scale * 0.9);
+    for (let i = 0; i < N_OUT; i++) {
+        const ang    = (i / N_OUT) * Math.PI * 2;
+        const {x, y} = hxy(ang, scale);
+        const wave   = 0.56 + 0.44 * Math.sin(t * 2.4 + i * 0.20);
+        const dsz    = sz * (0.76 + 0.24 * wave);
+        ctx.save();
+        ctx.globalAlpha = wave * 0.87;
+        ctx.shadowColor = 'rgba(255, 72, 140, 0.72)';
+        ctx.shadowBlur  = 26 * wave;
+        ctx.drawImage(OIMG, x - dsz/2, y - dsz/2, dsz, dsz);
+        ctx.restore();
+    }
+}
+
+/* ── Render loop ──────────────────────────────────────────── */
+let prev = null, elapsed = 0;
+
+function frame(ts) {
+    requestAnimationFrame(frame);
+
+    const dt = prev ? Math.min((ts - prev) / 1000, 0.05) : 0.016;
+    prev = ts;
+    elapsed += dt;
+
+    /* trail fade */
+    ctx.fillStyle = 'rgba(5, 5, 16, 0.17)';
+    ctx.fillRect(0, 0, W, H);
+
+    /* stars */
+    STARS.forEach(s => {
+        s.ph += s.sp;
+        ctx.beginPath();
+        ctx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255,255,255,${(0.11 + 0.22 * Math.sin(s.ph)).toFixed(3)})`;
+        ctx.fill();
+    });
+
+    /* binary rain */
+    ctx.font = '10px monospace';
+    RAIN.forEach(r => {
+        r.y += r.sp;
+        if (r.y > H + 185) { r.y = -185; r.x = Math.random() * W; }
+        r.ch.forEach((c, i) => {
+            ctx.fillStyle = `rgba(255,82,150,${(r.a * (1 - i / r.ch.length)).toFixed(3)})`;
+            ctx.fillText(c, r.x, r.y + i * 14);
+        });
+    });
+
+    /* heartbeat: lub-dub */
+    const lub   = Math.max(0, Math.sin(elapsed * 3.0));
+    const dub   = Math.max(0, Math.sin(elapsed * 3.0 - 0.8)) * 0.55;
+    const scale = bs * (1 + 0.07 * lub + 0.03 * dub);
+
+    /* outline + particles */
+    drawOutline(scale, elapsed);
+    PARTICLES.forEach(p => { p.update(dt); p.draw(); });
+}
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
